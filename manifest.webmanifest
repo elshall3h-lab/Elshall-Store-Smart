@@ -1,6 +1,6 @@
 {
-  "name": "Elshall Store",
-  "short_name": "Elshall Store",
+  "name": "Elshall Store Smart",
+  "short_name": "Elshall Store Smart",
   "description": "نظام محاسبة ومخازن عربي كامل يعمل دون إنترنت",
   "start_url": "./",
   "scope": "./",
