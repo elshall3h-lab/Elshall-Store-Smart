@@ -6,10 +6,17 @@
  *    فكان كل نشر جديد غير مرئي حتى يمسح المستخدم الـ service worker بنفسه.
  *  - الأصول ذات الاسم المتغيّر (assets/index-XXXX.js و .css) تبقى من الكاش أولاً،
  *    لأن اسمها يتغيّر مع كل بناء، فلا داعي لطلبها من الشبكة كل مرة.
+ *  - اسم الكاش مختوم برقم البناء نفسه (يُستبدل bcc3d6dbba51 وقت البناء):
+ *    كل نشر = عامل جديد وكاش جديد، والقديم يتمسح عند التفعيل فلا تتراكم
+ *    أصول الإصدارات السابقة حتى تمتلئ مساحة الجهاز.
  *  - النسخة الجديدة من العامل تاخد مكانها فوراً بلا أي تدخّل من المستخدم،
  *    ولا تُمسّ قاعدة البيانات (IndexedDB) ولا localStorage إطلاقاً.
  */
-const CACHE = 'quyud-v15';
+const BUILD = 'bcc3d6dbba51';
+const scopePath = new URL(self.registration.scope).pathname;
+let scopeHash = 0;
+for (let i = 0; i < scopePath.length; i++) scopeHash = ((scopeHash * 31) + scopePath.charCodeAt(i)) >>> 0;
+const CACHE = `quyud-${BUILD}-${scopeHash.toString(36)}`;
 const CORE = [
   './',
   './index.html',
@@ -29,13 +36,34 @@ async function precache() {
   await Promise.all(CORE.map((u) => cache.add(abs(u)).catch(() => undefined)));
   // The built page loads hashed scripts and styles: cache every one it names so
   // the app opens offline on the very first visit, not only on the second.
+  // Lazy chunks (PDF/OCR libraries loaded on first use) and the local Cairo
+  // woff2 fonts are discovered from the main bundle/CSS and precached in the
+  // background too, so offline printing/import works before first online use.
   try {
     const res = await fetch(abs('index.html'), { cache: 'reload' });
     const html = await res.text();
     const urls = [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
       .map((m) => m[1])
-      .filter((u) => !/^(https?:|data:|mailto:|#|\/\/)/.test(u));
-    await Promise.all(urls.map((u) => cache.add(new URL(u, abs('')).href).catch(() => undefined)));
+      .filter((u) => !/^(https?:|data:|mailto:|#|\/\/)/.test(u))
+      .map((u) => new URL(u, abs('')).href);
+    await Promise.all(urls.map((u) => cache.add(u).catch(() => undefined)));
+
+    const discovered = new Set();
+    for (const u of urls.filter((x) => /\.(js|css)$/.test(x))) {
+      try {
+        const text = await (await fetch(u)).text();
+        if (u.endsWith('.js')) {
+          for (const m of text.matchAll(/["'`](?:\.\/)?(?:assets\/)?([A-Za-z0-9_.-]+\.(?:js|mjs))["'`]/g)) {
+            discovered.add(abs('assets/' + m[1]));
+          }
+        } else {
+          for (const m of text.matchAll(/url\(([^)]+\.woff2)\)/g)) {
+            discovered.add(new URL(m[1].replace(/["']/g, ''), u).href);
+          }
+        }
+      } catch { /* اكتشاف اختياري: الكاش يمتلئ عند أول استخدام */ }
+    }
+    await Promise.all([...discovered].slice(0, 80).map((u) => cache.add(u).catch(() => undefined)));
   } catch {
     /* partial shell: the fetch handler still fills the cache on first use */
   }
@@ -52,9 +80,14 @@ self.addEventListener('message', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
+  const suffix = `-${scopeHash.toString(36)}`;
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(
+        keys
+          .filter((k) => k !== CACHE && k.startsWith('quyud-') && (k.endsWith(suffix) || /^quyud-v\d+$/.test(k)))
+          .map((k) => caches.delete(k))
+      ))
       .then(() => self.clients.claim())
   );
 });
@@ -66,8 +99,10 @@ async function networkFirst(req, key) {
     if (res && res.ok) {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(key, copy)).catch(() => {});
+      return res;
     }
-    return res;
+    const hit = await caches.match(key);
+    return hit || res;
   } catch (err) {
     const hit = await caches.match(key);
     if (hit) return hit;
@@ -77,15 +112,18 @@ async function networkFirst(req, key) {
   }
 }
 
-// من الكاش أولاً (الأصول المبنية بأسماء متغيّرة)، مع تحديث صامت في الخلفية.
+// من الكاش أولاً. الأصول المبنية بأسماء متغيّرة ثابتة المحتوى فلا إعادة
+// تحقق منها كل مرة (توفير بيانات وبطارية)؛ غيرها يُحدَّث صامتاً في الخلفية.
 async function cacheFirst(req) {
   const hit = await caches.match(req);
   if (hit) {
-    fetch(req)
-      .then((res) => {
-        if (res && res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone())).catch(() => {});
-      })
-      .catch(() => {});
+    if (!/\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.[a-z0-9]+$/i.test(new URL(req.url).pathname)) {
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone())).catch(() => {});
+        })
+        .catch(() => {});
+    }
     return hit;
   }
   try {
@@ -113,6 +151,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.origin !== self.location.origin) return;
+  if (!url.pathname.startsWith(scopePath)) return;
   // سكربت العامل نفسه يديره المتصفح، ولا نتدخّل فيه.
   if (url.pathname.endsWith('/sw.js')) return;
   // فحوص النسخة (index.html?t= أو طلب no-store) تمر للشبكة مباشرة بلا كاش.

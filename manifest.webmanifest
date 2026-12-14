@@ -1,13 +1,13 @@
 {
-  "name": "Elshall Store Smart",
-  "short_name": "Elshall Store Smart",
+  "name": "Elshall Store",
+  "short_name": "Elshall Store",
   "description": "نظام محاسبة ومخازن عربي كامل يعمل دون إنترنت",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#F5F2EC",
-  "theme_color": "#873313",
+  "background_color": "#0a0908",
+  "theme_color": "#0a0908",
   "lang": "ar",
   "dir": "rtl",
   "icons": [
