@@ -6,13 +6,13 @@
  *    فكان كل نشر جديد غير مرئي حتى يمسح المستخدم الـ service worker بنفسه.
  *  - الأصول ذات الاسم المتغيّر (assets/index-XXXX.js و .css) تبقى من الكاش أولاً،
  *    لأن اسمها يتغيّر مع كل بناء، فلا داعي لطلبها من الشبكة كل مرة.
- *  - اسم الكاش مختوم برقم البناء نفسه (يُستبدل 75c192aba7cc وقت البناء):
+ *  - اسم الكاش مختوم برقم البناء نفسه (يُستبدل 96e6dca9b63b وقت البناء):
  *    كل نشر = عامل جديد وكاش جديد، والقديم يتمسح عند التفعيل فلا تتراكم
  *    أصول الإصدارات السابقة حتى تمتلئ مساحة الجهاز.
  *  - النسخة الجديدة من العامل تاخد مكانها فوراً بلا أي تدخّل من المستخدم،
  *    ولا تُمسّ قاعدة البيانات (IndexedDB) ولا localStorage إطلاقاً.
  */
-const BUILD = '75c192aba7cc';
+const BUILD = '96e6dca9b63b';
 const scopePath = new URL(self.registration.scope).pathname;
 let scopeHash = 0;
 for (let i = 0; i < scopePath.length; i++) scopeHash = ((scopeHash * 31) + scopePath.charCodeAt(i)) >>> 0;
@@ -53,7 +53,7 @@ async function precache() {
       try {
         const text = await (await fetch(u)).text();
         if (u.endsWith('.js')) {
-          for (const m of text.matchAll(/["'`](?:\.\/)?(?:assets\/)?([A-Za-z0-9_.-]+\.(?:js|mjs))["'`]/g)) {
+          for (const m of text.matchAll(/["'`](?:\.\/)?(?:assets\/)?([A-Za-z0-9_.-]+\.(?:js|mjs|png))["'`]/g)) {
             discovered.add(abs('assets/' + m[1]));
           }
         } else {
